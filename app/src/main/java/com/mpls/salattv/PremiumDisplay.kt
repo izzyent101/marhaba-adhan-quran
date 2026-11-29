@@ -89,155 +89,160 @@ internal fun PremiumScreen(
             gearFocus.requestFocus()
         }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Box(Modifier.fillMaxWidth().height(80.dp)) {
-            Column(Modifier.align(Alignment.CenterStart).widthIn(max = 290.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                fun date(pattern: String, locale: Locale) = SimpleDateFormat(pattern, locale).apply {
-                    timeZone = TimeZone.getTimeZone("America/Chicago")
-                }.format(now)
-                Text(date("EEEE, MMMM d, yyyy", Locale.US), color = Cream, fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1)
-                Text(date("EEEE، d MMMM yyyy", Locale.forLanguageTag("ar")), color = Cream.copy(alpha = .88f),
-                    fontSize = 13.sp, maxLines = 1)
-                if (data != null) {
-                    Text("${data.hijriDay} ${data.hijriMonthEn} ${data.hijriYear}", color = Gold,
-                        fontSize = 10.sp, maxLines = 1)
-                    val arabicNumbers = java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).apply {
-                        isGroupingUsed = false
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prayers = listOf("Fajr" to "الفجر", "Dhuhr" to "الظهر", "Asr" to "العصر",
+        "Maghrib" to "المغرب", "Isha" to "العشاء")
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.fillMaxWidth().height(54.dp)) {
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WeatherIcon(weather?.kind ?: WeatherKind.CLOUD, weather?.isDay ?: true, Modifier.size(29.dp))
+                Column {
+                    Text(weather?.let { "${it.tempF}°F  ·  ${it.condition}" } ?: "Minneapolis weather",
+                        color = Cream, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sunLabel = if (sunSetting) "Sunset" else "Sunrise"
+                    val sunTime = formatDisplayTime(timings[if (sunSetting) "Maghrib" else "Sunrise"], preferences.clock24)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(sunLabel, color = Gold, fontSize = 10.sp, maxLines = 1)
+                        SegmentedTime(sunTime, height = 12.dp, active = Gold)
                     }
-                    Text("${arabicNumbers.format(data.hijriDay)} ${data.hijriMonthAr} ${data.hijriYear.map { if (it in '0'..'9') ('٠'.code + it.digitToInt()).toChar() else it }.joinToString("")} هـ",
-                        color = Gold.copy(alpha = .88f), fontSize = 12.sp, maxLines = 1)
                 }
             }
-            Box(Modifier.align(Alignment.Center).width(230.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.Center).width(220.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.matchParentSize()) {
                     val center = Offset(size.width / 2, size.height / 2)
                     val radius = size.height * .49f
                     withTransform({ scale(size.width / size.height, 1f, center) }) {
                         drawCircle(Brush.radialGradient(listOf(
-                            Gold.copy(alpha = .15f), Gold.copy(alpha = .055f), Color.Transparent),
+                            Gold.copy(alpha = .23f), Gold.copy(alpha = .08f), Color.Transparent),
                             center = center, radius = radius), radius = radius, center = center)
                     }
-                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .045f), Color.Transparent),
-                        center = center, radius = radius), radius = radius, center = center)
                 }
                 Image(painterResource(R.drawable.marhaba_logo), "Marhaba Grill",
-                    Modifier.width(160.dp).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    Modifier.width(130.dp).fillMaxHeight(), contentScale = ContentScale.Fit)
             }
-            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Column(horizontalAlignment = Alignment.End) {
+            if (controlsVisible) {
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (UpdateChecker.updateReady) Text("Update ready", color = Gold, fontSize = 11.sp)
+                    SettingsGear(gearFocus, onClick = { settingsOpen = true })
+                }
+            }
+        }
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+            Box(Modifier.weight(.66f).fillMaxHeight()) {
+                StreamView(isPrayerWindow, testingAdhan, onAdhanTestFinished = { testingAdhan = false })
+            }
+            Column(Modifier.weight(.34f).fillMaxHeight().panel()
+                .padding(horizontal = 19.dp, vertical = 12.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                    Text("MINNEAPOLIS LOCAL TIME", color = Gold, fontSize = 9.sp, letterSpacing = 1.6.sp, maxLines = 1)
+                    Spacer(Modifier.height(6.dp))
                     DigitalClock(now, preferences.clock24)
-                    Text("MINNEAPOLIS LOCAL TIME", color = Cream.copy(alpha = .85f), fontSize = 8.sp,
-                        letterSpacing = 1.3.sp, maxLines = 1)
+                    Spacer(Modifier.height(5.dp))
+                    CalendarDates(now, data)
                 }
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    if (controlsVisible) SettingsGear(gearFocus, onClick = { settingsOpen = true })
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(
-            listOf(Color.Transparent, Gold.copy(alpha = .5f), Color.Transparent))))
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f)) {
-                    StreamView(isPrayerWindow, testingAdhan, onAdhanTestFinished = { testingAdhan = false })
-                }
-                Row(Modifier.fillMaxWidth().height(60.dp).panel().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    WeatherIcon(weather?.kind ?: WeatherKind.CLOUD, weather?.isDay ?: true, Modifier.size(34.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(weather?.let { "${it.tempF}°F  ·  ${it.condition}" } ?: "Weather updating…",
-                            color = Cream, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("MINNEAPOLIS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                    }
-                    SunriseIcon(Modifier.size(32.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(if (sunSetting) "SUNSET" else "SUNRISE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                        SegmentedTime(formatDisplayTime(timings[if (sunSetting) "Maghrib" else "Sunrise"], preferences.clock24),
-                            height = 20.dp, active = Gold)
-                    }
-                }
-            }
-            Column(Modifier.weight(.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.fillMaxWidth().weight(1.18f).panel(highlight = true).padding(horizontal = 18.dp),
-                    verticalArrangement = Arrangement.Center) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Gold.copy(alpha = .27f)))
+                Column(Modifier.weight(.78f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
                     Text(if (isPrayerWindow) "TIME FOR PRAYER" else "NEXT PRAYER", color = Gold,
-                        fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(if (isPrayerWindow) "Prayer time" else next?.name ?: "Minneapolis",
-                            color = Cream, fontSize = 34.sp, fontFamily = FontFamily.Serif,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (!isPrayerWindow && next != null) {
-                            SegmentedTime(formatDisplayTime(timings[next.name], preferences.clock24),
-                                height = 28.dp, active = Gold)
+                        fontSize = 9.sp, letterSpacing = 1.6.sp, maxLines = 1)
+                    Text(if (isPrayerWindow) "Prayer time" else next?.name ?: "Prayer times",
+                        color = Cream, fontSize = 31.sp, lineHeight = 35.sp, fontFamily = FontFamily.Serif,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (next != null && !isPrayerWindow) {
+                        val remainingMinutes = (next.diffMs + 59_999) / 60_000
+                        val countdown = when {
+                            remainingMinutes <= 1 -> "In 1 min"
+                            remainingMinutes < 60 -> "In $remainingMinutes min"
+                            else -> "In ${remainingMinutes / 60}h ${remainingMinutes % 60}m"
                         }
-                    }
-                    val detail = when {
-                        isPrayerWindow -> "حان وقت الصلاة"
-                        next != null -> "Begins in ${formatCountdown(next.diffMs)}"
-                        scheduleUnavailable -> "Prayer times temporarily unavailable"
-                        else -> "Loading today’s prayer times…"
-                    }
-                    Text(detail, color = Muted, fontSize = 12.sp, maxLines = 1)
-                }
-                Column(Modifier.fillMaxWidth().weight(2f).panel().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)) {
-                        Text("Today’s Prayer Times", color = Cream, fontFamily = FontFamily.Serif,
-                            fontSize = 18.sp, maxLines = 1)
-                        Text("for Minneapolis, MN 55408", color = Muted, fontSize = 10.sp, maxLines = 1)
-                    }
-                    val names = listOf("Fajr" to "الفجر", "Dhuhr" to "الظهر", "Asr" to "العصر", "Maghrib" to "المغرب", "Isha" to "العشاء")
-                    names.forEach { (name, ar) ->
-                        val selected = next?.name == name
-                        Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp))
-                            .background(Brush.horizontalGradient(listOf(
-                                Gold.copy(alpha = if (selected) .19f else .015f),
-                                Color.White.copy(alpha = if (selected) .06f else .035f))))
-                            .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(3.dp).height(18.dp).background(if (selected) Gold else Color.Transparent))
-                            Spacer(Modifier.width(9.dp))
-                            Text(name, color = if (selected) Gold else Cream, fontSize = 16.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                            if (preferences.arabic) Text(ar, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp))
-                            SegmentedTime(formatDisplayTime(timings[name], preferences.clock24),
-                                height = 22.dp, active = if (selected) Gold else Cream)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            SegmentedTime(formatDisplayTime(timings[next.name], preferences.clock24), height = 18.dp, active = Gold)
+                            Text(countdown, color = Muted, fontSize = 11.sp, maxLines = 1)
                         }
+                    } else {
+                        val detail = when {
+                            isPrayerWindow -> "حان وقت الصلاة"
+                            scheduleUnavailable -> "Temporarily unavailable"
+                            else -> "Loading schedule…"
+                        }
+                        Text(detail, color = Muted, fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }
         }
-
+        Column(Modifier.fillMaxWidth().panel().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Today’s Prayer Times", color = Cream, fontFamily = FontFamily.Serif, fontSize = 17.sp, maxLines = 1)
+                Text("for Minneapolis, MN 55408", color = Muted, fontSize = 11.sp, maxLines = 1)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                prayers.forEach { (name, arabicName) ->
+                    val selected = !isPrayerWindow && next?.name == name
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(Modifier.weight(1f).height(56.dp).clip(shape)
+                        .background(if (selected) Color(0xFF67552E) else Color.White.copy(alpha = .045f))
+                        .border(1.dp, Gold.copy(alpha = if (selected) .5f else .12f), shape)
+                        .padding(horizontal = 9.dp, vertical = 5.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(name, color = if (selected) Gold else Cream, fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                            if (preferences.arabic) Text(arabicName, color = if (selected) Cream else Muted,
+                                fontSize = 11.sp, maxLines = 1)
+                        }
+                        SegmentedTime(formatDisplayTime(timings[name], preferences.clock24),
+                            height = 20.dp, active = if (selected) Gold else Cream)
+                    }
+                }
+            }
+        }
     }
     if (settingsOpen) DisplaySettings(preferences, testingAdhan,
-        onToggleAdhanTest = { testingAdhan = !testingAdhan }, onDismiss = { settingsOpen = false }) {
+        onToggleAdhanTest = { testingAdhan = !testingAdhan },
+        onUpdate = { scope.launch { UpdateChecker.updateAction(context) } }, onDismiss = { settingsOpen = false }) {
         onPreferences(it)
         settingsOpen = false
     }
 }
 
+@Composable
+private fun CalendarDates(now: Date, data: PrayerData?) {
+    fun date(pattern: String, locale: Locale) = SimpleDateFormat(pattern, locale).apply {
+        timeZone = TimeZone.getTimeZone("America/Chicago")
+    }.format(now)
+    val arabic = Locale.forLanguageTag("ar")
+    Text(date("EEE, MMMM d, yyyy", Locale.US), color = Cream, fontSize = 12.sp, maxLines = 1)
+    Text(date("EEEE، d MMMM yyyy", arabic), color = Muted, fontSize = 12.sp, maxLines = 1)
+    if (data != null) {
+        val arabicNumbers = java.text.NumberFormat.getIntegerInstance(arabic).apply { isGroupingUsed = false }
+        val year = data.hijriYear.toIntOrNull()?.let { arabicNumbers.format(it) }.orEmpty()
+        Text("${data.hijriDay} ${data.hijriMonthEn} ${data.hijriYear}",
+            color = Gold, fontSize = 10.sp, maxLines = 1)
+        Text("${arabicNumbers.format(data.hijriDay)} ${data.hijriMonthAr} $year هـ",
+            color = Gold, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
 // Translucent glass tint and fixed edge reflections keep the sky visible without
 // a costly full-screen backdrop blur on TV hardware.
-private fun Modifier.panel(highlight: Boolean = false): Modifier = clip(RoundedCornerShape(22.dp))
+private fun Modifier.panel(): Modifier = clip(RoundedCornerShape(22.dp))
     .background(Brush.linearGradient(listOf(
-        (if (highlight) Color(0xFF49412F) else Color(0xFF263A48)).copy(alpha = .88f),
+        Color(0xFF263B47).copy(alpha = .88f),
         Color(0xFF0E1D29).copy(alpha = .92f),
         Color(0xFF192E3C).copy(alpha = .82f))))
     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f),
         Color.Transparent, Color.White.copy(alpha = .025f))))
     .border(1.dp, Brush.linearGradient(listOf(
-        Color.White.copy(alpha = if (highlight) .55f else .35f),
+        Color.White.copy(alpha = .35f),
         Color.White.copy(alpha = .06f), Color.White.copy(alpha = .22f))), RoundedCornerShape(22.dp))
 
 @Composable
 private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
-    onToggleAdhanTest: () -> Unit, onDismiss: () -> Unit, onSave: (DisplayPreferences) -> Unit) {
+    onToggleAdhanTest: () -> Unit, onUpdate: () -> Unit, onDismiss: () -> Unit, onSave: (DisplayPreferences) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         SettingsVisibility.dialogOpen = true
         onDispose {
@@ -251,16 +256,16 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Marhaba ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", color = Gold)
+                    Text(UpdateChecker.status, color = Muted, fontSize = 13.sp)
+                    OutlinedButton(enabled = UpdateChecker.canAct, onClick = onUpdate) {
+                        Text(UpdateChecker.buttonLabel)
+                    }
                     Text(listOf(LivePlaybackDiagnostics.state.label, LivePlaybackDiagnostics.quality)
                         .filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp)
                     OutlinedButton(onClick = { LivePlaybackDiagnostics.restartRequest++ }) { Text("Reconnect live video") }
-                    Text("${LivePlaybackDiagnostics.bufferSeconds}s video ready · ${LivePlaybackDiagnostics.rebuffers} buffering events · ${LivePlaybackDiagnostics.reconnects} reconnects", fontSize = 12.sp)
-                    Text("${LivePlaybackDiagnostics.droppedFrames} dropped frames reported this session", fontSize = 12.sp)
-                    Text(UpdateChecker.status, color = Muted, fontSize = 13.sp)
-                    OutlinedButton(enabled = !UpdateChecker.busy, onClick = {
-                        if (UpdateChecker.needsPermission) UpdateChecker.openInstallPermission(context)
-                        else scope.launch { UpdateChecker.checkAndInstall(context) }
-                    }) { Text(if (UpdateChecker.needsPermission) "Allow app updates" else "Check for update") }
+                    Text("Buffer ${LivePlaybackDiagnostics.bufferSeconds}s · Interruptions ${LivePlaybackDiagnostics.rebuffers} · Reconnects ${LivePlaybackDiagnostics.reconnects}",
+                        fontSize = 12.sp)
+                    Text("Dropped frames ${LivePlaybackDiagnostics.droppedFrames}", fontSize = 12.sp)
                     Text("Quiet display · Adhan at prayer times", color = Gold, fontSize = 12.sp)
                     Text("Live video is silent. The scheduled adhan plays at 100% in-app volume.", color = Muted, fontSize = 12.sp)
                     OutlinedButton(onClick = onToggleAdhanTest) {

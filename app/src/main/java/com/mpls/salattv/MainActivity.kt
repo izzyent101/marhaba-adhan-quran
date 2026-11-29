@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        UpdateChecker.resumePendingInstall(this)
+        UpdateChecker.refreshInstallPermission(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -193,7 +193,7 @@ fun MarhabaApp() {
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(15_000L) // small delay after launch
-            UpdateChecker.checkAndInstall(context)
+            UpdateChecker.checkForUpdate(context)
             kotlinx.coroutines.delay(UPDATE_CHECK_INTERVAL_MS)
         }
     }
