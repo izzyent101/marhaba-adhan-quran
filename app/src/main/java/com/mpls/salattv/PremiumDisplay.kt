@@ -1,11 +1,5 @@
 package com.mpls.salattv
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -26,7 +20,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -35,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,13 +41,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val Gold = Color(0xFFE6C784)
-private val Ink = Color(0xFF081C21)
+private val Ink = Color(0xFF081823)
 private val Cream = Color(0xFFF5F0E5)
-private val Muted = Color(0xFFABC0BD)
+private val Muted = Color(0xFFBCCAD1)
 
 internal data class DisplayPreferences(
     val arabic: Boolean = true,
-    val clock24: Boolean = false
+    val clock24: Boolean = false,
+    val reduceMotion: Boolean = false
 )
 
 @Composable
@@ -63,20 +58,23 @@ internal fun rememberDisplayPreferences(): MutableState<DisplayPreferences> {
         val saved = context.getSharedPreferences("marhaba_display", 0)
         mutableStateOf(DisplayPreferences(
             arabic = saved.getBoolean("arabic", true),
-            clock24 = saved.getBoolean("clock24", false)
+            clock24 = saved.getBoolean("clock24", false),
+            reduceMotion = saved.getBoolean("reduceMotion", false)
         ))
     }
 }
 
 @Composable
 internal fun PremiumScreen(
-    data: PrayerData, weather: WeatherData?, now: Date,
+    data: PrayerData?, scheduleUnavailable: Boolean, weather: WeatherData?, now: Date,
     isPrayerWindow: Boolean,
     preferences: DisplayPreferences, onPreferences: (DisplayPreferences) -> Unit
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
     var testingAdhan by remember { mutableStateOf(false) }
-    val next = computeNextPrayer(data.timings, now)
+    val timings = data?.timings.orEmpty()
+    val next = computeNextPrayer(timings, now)
+    val sunSetting = isRestaurantDaytime(timings, now)
     val gearFocus = remember { FocusRequester() }
     val controlsVisible = SettingsVisibility.visible
     LaunchedEffect(SettingsVisibility.lastInteraction, settingsOpen) {
@@ -91,8 +89,8 @@ internal fun PremiumScreen(
             gearFocus.requestFocus()
         }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().height(84.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Box(Modifier.fillMaxWidth().height(80.dp)) {
             Column(Modifier.align(Alignment.CenterStart).widthIn(max = 290.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 fun date(pattern: String, locale: Locale) = SimpleDateFormat(pattern, locale).apply {
@@ -102,13 +100,15 @@ internal fun PremiumScreen(
                     fontWeight = FontWeight.Medium, maxLines = 1)
                 Text(date("EEEE، d MMMM yyyy", Locale.forLanguageTag("ar")), color = Cream.copy(alpha = .88f),
                     fontSize = 13.sp, maxLines = 1)
-                Text("${data.hijriDay} ${data.hijriMonthEn} ${data.hijriYear}", color = Gold,
-                    fontSize = 10.sp, maxLines = 1)
-                val arabicNumbers = java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).apply {
-                    isGroupingUsed = false
+                if (data != null) {
+                    Text("${data.hijriDay} ${data.hijriMonthEn} ${data.hijriYear}", color = Gold,
+                        fontSize = 10.sp, maxLines = 1)
+                    val arabicNumbers = java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).apply {
+                        isGroupingUsed = false
+                    }
+                    Text("${arabicNumbers.format(data.hijriDay)} ${data.hijriMonthAr} ${data.hijriYear.map { if (it in '0'..'9') ('٠'.code + it.digitToInt()).toChar() else it }.joinToString("")} هـ",
+                        color = Gold.copy(alpha = .88f), fontSize = 12.sp, maxLines = 1)
                 }
-                Text("${arabicNumbers.format(data.hijriDay)} ${data.hijriMonthAr} ${data.hijriYear.map { if (it in '0'..'9') ('٠'.code + it.digitToInt()).toChar() else it }.joinToString("")} هـ",
-                    color = Gold.copy(alpha = .88f), fontSize = 12.sp, maxLines = 1)
             }
             Box(Modifier.align(Alignment.Center).width(230.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.matchParentSize()) {
@@ -127,14 +127,20 @@ internal fun PremiumScreen(
             }
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                DigitalClock(now, preferences.clock24)
+                Column(horizontalAlignment = Alignment.End) {
+                    DigitalClock(now, preferences.clock24)
+                    Text("MINNEAPOLIS LOCAL TIME", color = Cream.copy(alpha = .85f), fontSize = 8.sp,
+                        letterSpacing = 1.3.sp, maxLines = 1)
+                }
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (controlsVisible) SettingsGear(gearFocus, onClick = { settingsOpen = true })
                 }
             }
         }
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Column(Modifier.weight(.60f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(
+            listOf(Color.Transparent, Gold.copy(alpha = .5f), Color.Transparent))))
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) {
                     StreamView(isPrayerWindow, testingAdhan, onAdhanTestFinished = { testingAdhan = false })
                 }
@@ -150,49 +156,55 @@ internal fun PremiumScreen(
                     SunriseIcon(Modifier.size(32.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(if (isRestaurantDaytime(data.timings, now)) "SUNSET" else "SUNRISE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                        SegmentedTime(formatDisplayTime(data.timings[if (isRestaurantDaytime(data.timings, now)) "Maghrib" else "Sunrise"], preferences.clock24),
+                        Text(if (sunSetting) "SUNSET" else "SUNRISE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                        SegmentedTime(formatDisplayTime(timings[if (sunSetting) "Maghrib" else "Sunrise"], preferences.clock24),
                             height = 20.dp, active = Gold)
                     }
                 }
             }
-            Column(Modifier.weight(.40f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.fillMaxWidth().weight(1.15f).panel(highlight = true)) {
-                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center) {
-                        Text(if (isPrayerWindow) "A MOMENT FOR PRAYER" else "NEXT PRAYER", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(5.dp))
-                        Text(if (isPrayerWindow) "Prayer time" else next?.name ?: "Updating…", color = Cream,
-                            fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        if (isPrayerWindow || next == null) {
-                            Text(if (isPrayerWindow) "Take a moment to reflect · وقت الصلاة" else "Waiting for prayer times",
-                                color = Gold, fontSize = 13.sp, maxLines = 1)
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("In ${formatCountdown(next.diffMs)}", color = Gold, fontSize = 13.sp)
-                                Text("·", color = Gold.copy(alpha = .5f), fontSize = 13.sp)
-                                SegmentedTime(formatDisplayTime(data.timings[next.name], preferences.clock24), height = 20.dp, active = Gold)
-                            }
+            Column(Modifier.weight(.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().weight(1.18f).panel(highlight = true).padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.Center) {
+                    Text(if (isPrayerWindow) "TIME FOR PRAYER" else "NEXT PRAYER", color = Gold,
+                        fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(if (isPrayerWindow) "Prayer time" else next?.name ?: "Minneapolis",
+                            color = Cream, fontSize = 34.sp, fontFamily = FontFamily.Serif,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (!isPrayerWindow && next != null) {
+                            SegmentedTime(formatDisplayTime(timings[next.name], preferences.clock24),
+                                height = 28.dp, active = Gold)
                         }
                     }
+                    val detail = when {
+                        isPrayerWindow -> "حان وقت الصلاة"
+                        next != null -> "Begins in ${formatCountdown(next.diffMs)}"
+                        scheduleUnavailable -> "Prayer times temporarily unavailable"
+                        else -> "Loading today’s prayer times…"
+                    }
+                    Text(detail, color = Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 Column(Modifier.fillMaxWidth().weight(2f).panel().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Today’s Prayer Times", color = Cream, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("for Minneapolis, MN 55408", color = Muted, fontSize = 10.sp)
+                    Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)) {
+                        Text("Today’s Prayer Times", color = Cream, fontFamily = FontFamily.Serif,
+                            fontSize = 18.sp, maxLines = 1)
+                        Text("for Minneapolis, MN 55408", color = Muted, fontSize = 10.sp, maxLines = 1)
                     }
                     val names = listOf("Fajr" to "الفجر", "Dhuhr" to "الظهر", "Asr" to "العصر", "Maghrib" to "المغرب", "Isha" to "العشاء")
                     names.forEach { (name, ar) ->
                         val selected = next?.name == name
                         Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) Gold.copy(alpha = .12f) else Color.Transparent)
+                            .background(Brush.horizontalGradient(listOf(
+                                Gold.copy(alpha = if (selected) .19f else .015f),
+                                Color.White.copy(alpha = if (selected) .06f else .035f))))
                             .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(3.dp).height(18.dp).background(if (selected) Gold else Color.Transparent))
                             Spacer(Modifier.width(9.dp))
                             Text(name, color = if (selected) Gold else Cream, fontSize = 16.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
                             if (preferences.arabic) Text(ar, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp))
-                            SegmentedTime(formatDisplayTime(data.timings[name], preferences.clock24),
+                            SegmentedTime(formatDisplayTime(timings[name], preferences.clock24),
                                 height = 22.dp, active = if (selected) Gold else Cream)
                         }
                     }
@@ -212,9 +224,9 @@ internal fun PremiumScreen(
 // a costly full-screen backdrop blur on TV hardware.
 private fun Modifier.panel(highlight: Boolean = false): Modifier = clip(RoundedCornerShape(22.dp))
     .background(Brush.linearGradient(listOf(
-        Color(0xFF35494E).copy(alpha = if (highlight) .68f else .58f),
-        Color(0xFF10242C).copy(alpha = .78f),
-        Color(0xFF142830).copy(alpha = .65f))))
+        (if (highlight) Color(0xFF49412F) else Color(0xFF263A48)).copy(alpha = .88f),
+        Color(0xFF0E1D29).copy(alpha = .92f),
+        Color(0xFF192E3C).copy(alpha = .82f))))
     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f),
         Color.Transparent, Color.White.copy(alpha = .025f))))
     .border(1.dp, Brush.linearGradient(listOf(
@@ -238,10 +250,11 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
         AlertDialog(onDismissRequest = onDismiss, title = { Text("Display settings") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Preferences are saved on this TV.", color = Muted)
-                    Text("App version ${BuildConfig.VERSION_CODE}", color = Gold)
-                    Text("Live video: ${LivePlaybackDiagnostics.quality} · ${LivePlaybackDiagnostics.state}", fontSize = 12.sp)
-                    Text("${LivePlaybackDiagnostics.bufferSeconds}s video ready · ${LivePlaybackDiagnostics.rebuffers} loading interruptions", fontSize = 12.sp)
+                    Text("Marhaba ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", color = Gold)
+                    Text(listOf(LivePlaybackDiagnostics.state.label, LivePlaybackDiagnostics.quality)
+                        .filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp)
+                    OutlinedButton(onClick = { LivePlaybackDiagnostics.restartRequest++ }) { Text("Reconnect live video") }
+                    Text("${LivePlaybackDiagnostics.bufferSeconds}s video ready · ${LivePlaybackDiagnostics.rebuffers} buffering events · ${LivePlaybackDiagnostics.reconnects} reconnects", fontSize = 12.sp)
                     Text("${LivePlaybackDiagnostics.droppedFrames} dropped frames reported this session", fontSize = 12.sp)
                     Text(UpdateChecker.status, color = Muted, fontSize = 13.sp)
                     OutlinedButton(enabled = !UpdateChecker.busy, onClick = {
@@ -253,8 +266,10 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
                     OutlinedButton(onClick = onToggleAdhanTest) {
                         Text(if (testingAdhan) "Stop adhan test" else "Test adhan · Full volume")
                     }
-                    Text("Automatic sky · Minneapolis", color = Gold)
-                    Text("Real cloud footage by day. Independently twinkling stars at night. Gradual dawn and dusk follow Minneapolis sunrise and sunset.", color = Muted, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reduce background motion", Modifier.weight(1f))
+                        Switch(draft.reduceMotion, { draft = draft.copy(reduceMotion = it) })
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Arabic prayer names", Modifier.weight(1f))
                         Switch(draft.arabic, { draft = draft.copy(arabic = it) })

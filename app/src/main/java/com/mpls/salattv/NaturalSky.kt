@@ -68,13 +68,12 @@ private data class NaturalStar(val x: Float, val y: Float, val radius: Float,
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier) {
+internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier, reduceMotion: Boolean = false) {
     // Smooth clock ticks and newly fetched timings without switching sky layers.
     val daylight by animateFloatAsState(light.daylight, tween(3000, easing = LinearEasing), label = "daylight")
     val twilight by animateFloatAsState(light.twilight, tween(3000, easing = LinearEasing), label = "twilight")
     val solarProgress by animateFloatAsState(light.solarProgress, tween(3000, easing = LinearEasing), label = "sun position")
     val sunVisibility by animateFloatAsState(light.sunVisibility, tween(3000, easing = LinearEasing), label = "sun visibility")
-    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestLight by rememberUpdatedState(light)
     val stars = remember {
@@ -87,7 +86,8 @@ internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier) {
         }
     }
     val elapsed = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, reduceMotion) {
+        if (reduceMotion) return@LaunchedEffect
         val start = android.os.SystemClock.elapsedRealtime()
         while (true) {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && latestLight.daylight < .999f) {
@@ -96,30 +96,13 @@ internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier) {
             kotlinx.coroutines.delay(50L)
         }
     }
-    val clouds = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri("android.resource://${context.packageName}/${R.raw.cloud_sky}"))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            // Footage is pre-rendered at 30 fps at its final slow speed.
-            prepare()
-        }
-    }
-    DisposableEffect(clouds, lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) clouds.pause()
-            if (event == Lifecycle.Event.ON_START) clouds.playWhenReady = latestLight.daylight > .001f
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); clouds.release() }
-    }
-    LaunchedEffect(light.daylight > .001f) {
-        clouds.playWhenReady = light.daylight > .001f && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-    }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().graphicsLayer()) {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF020711), Color(0xFF0B1528), Color(0xFF131E31))))
-            val t = elapsed.floatValue
+            drawRect(Brush.verticalGradient(listOf(
+                lerp(Color(0xFF020711), Color(0xFF204764), daylight),
+                lerp(Color(0xFF0B1528), Color(0xFF456D84), daylight),
+                lerp(Color(0xFF131E31), Color(0xFF879CA7), daylight))))
+            val t = if (reduceMotion) 0f else elapsed.floatValue
             val visibility = (1 - daylight) * (1 - daylight)
             val scale = size.width / 1920f
             for (star in stars) {
@@ -131,10 +114,9 @@ internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier) {
                 drawCircle(star.color.copy(alpha = alpha), star.radius * scale, center)
             }
         }
-        AndroidView(factory = { ctx -> TextureView(ctx).apply {
-            isOpaque = false
-            clouds.setVideoTextureView(this)
-        } }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = daylight })
+        if (!reduceMotion && daylight > .001f) {
+            CloudLayer(light, Modifier.fillMaxSize().graphicsLayer { alpha = daylight })
+        }
         Canvas(Modifier.fillMaxSize().graphicsLayer()) {
             // Continuous solar arc: eastern horizon at sunrise, overhead at noon,
             // western horizon at sunset. No accelerated, repeating sunrise animation.
@@ -171,4 +153,37 @@ internal fun NaturalSky(light: SkyLight, modifier: Modifier = Modifier) {
                 Color.Black.copy(alpha = .08f * daylight), Color.Black.copy(alpha = .32f * daylight))))
         }
     }
+}
+
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun CloudLayer(light: SkyLight, modifier: Modifier) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestLight by rememberUpdatedState(light)
+    val clouds = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri("android.resource://${context.packageName}/${R.raw.cloud_sky}"))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            // Footage is pre-rendered at 30 fps at its final slow speed.
+            prepare()
+        }
+    }
+    DisposableEffect(clouds, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) clouds.pause()
+            if (event == Lifecycle.Event.ON_START) clouds.playWhenReady = latestLight.daylight > .001f
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); clouds.release() }
+    }
+    LaunchedEffect(light.daylight > .001f) {
+        clouds.playWhenReady = light.daylight > .001f && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }
+    AndroidView(factory = { ctx -> TextureView(ctx).apply {
+            isOpaque = false
+            clouds.setVideoTextureView(this)
+        } }, modifier = modifier)
 }

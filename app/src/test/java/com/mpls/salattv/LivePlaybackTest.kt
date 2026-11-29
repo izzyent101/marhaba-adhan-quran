@@ -4,13 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LivePlaybackTest {
-    @Test fun advancingSlidingPlaylistIsNotMistakenForAStall() {
-        val positions = listOf(18000L, 22000L, 16000L, 20000L, 14000L, 18000L)
-        assertTrue(positions.zipWithNext().all { (before, after) -> livePositionChanged(before, after) })
+    @Test fun missingFirstFrameTriggersStartupRecovery() {
+        assertFalse(playbackStalled(12_000, null, true))
+        assertTrue(playbackStalled(18_000, null, true))
     }
-    @Test fun frozenPositionAndMinorJitterDoNotResetStallTimer() {
-        assertFalse(livePositionChanged(18000L, 18000L))
-        assertFalse(livePositionChanged(18000L, 18050L))
-        assertFalse(livePositionChanged(18000L, 17950L))
+
+    @Test fun missingFramesTriggerRecoveryEvenWhenPlayerReportsReady() {
+        assertFalse(playbackStalled(120_000, 40, false))
+        assertTrue(playbackStalled(120_000, 7_000, false))
+    }
+
+    @Test fun briefRebufferDoesNotRestartAnEstablishedStream() {
+        assertFalse(playbackStalled(120_000, 8_000, true))
+        assertTrue(playbackStalled(120_000, 15_000, true))
     }
 }

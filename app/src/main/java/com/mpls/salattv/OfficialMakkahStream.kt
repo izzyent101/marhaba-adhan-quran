@@ -30,6 +30,7 @@ internal object OfficialMakkahStream {
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Referer", PAGE)
+                setRequestProperty("Origin", "https://aloula.sba.sa")
                 setRequestProperty("Cache-Control", "no-cache")
             }
             if (connection.responseCode != 200) return@withContext null

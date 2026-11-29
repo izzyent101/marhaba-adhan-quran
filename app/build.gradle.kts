@@ -15,7 +15,7 @@ android {
         // gets a higher number, which drives over-the-air updates. Falls back to
         // 1000 for local builds.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1000
-        versionName = (project.findProperty("versionName") as String?) ?: "1.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "2.0"
     }
 
     signingConfigs {

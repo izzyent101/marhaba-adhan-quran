@@ -3,9 +3,6 @@ package com.mpls.salattv
 import android.graphics.Color as AndroidColor
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,24 +14,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,27 +31,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,13 +55,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import java.text.SimpleDateFormat
@@ -89,10 +71,6 @@ import java.util.TimeZone
 
 // ---- Configuration ----------------------------------------------------------
 
-private const val MECCA_HLS_PRIMARY =
-    "http://m.live.net.sa:1935/live/quran/playlist.m3u8"
-private const val MECCA_HLS_FALLBACK =
-    "https://cdn-globecast.akamaized.net/live/eds/saudi_quran/hls_roku/index.m3u8"
 // The scheduled adhan is the only audible media in the app.
 internal const val ADHAN_VOLUME = 1.0f
 private const val ADHAN_BOOST_MB = 600 // +6 dB extra boost (file is already loud-mastered)
@@ -242,54 +220,30 @@ fun MarhabaApp() {
     // Day when between sunrise and sunset (Maghrib); night otherwise.
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        NaturalSky(light = skyLight(data?.timings.orEmpty(), now), modifier = Modifier.matchParentSize())
+        NaturalSky(light = skyLight(data?.timings.orEmpty(), now), modifier = Modifier.matchParentSize(), reduceMotion = displayPreferences.value.reduceMotion)
         // Overscan-safe inset so nothing gets cropped by the TV's edge cropping.
         val hPad = maxWidth * 0.035f
         val vPad = maxHeight * 0.05f
         Box(Modifier.fillMaxSize().padding(horizontal = hPad, vertical = vPad)) {
-            when {
-                errorMsg != null && data == null -> ErrorScreen(errorMsg!!)
-                data == null -> LoadingScreen()
-                else -> PremiumScreen(
-                    data = data,
-                    weather = weather,
-                    now = now,
-                    isPrayerWindow = isPrayerWindow,
-                    preferences = displayPreferences.value,
-                    onPreferences = { updated ->
-                        displayPreferences.value = updated
-                        context.getSharedPreferences("marhaba_display", 0).edit()
-                            .putBoolean("arabic", updated.arabic)
-                            .putBoolean("clock24", updated.clock24)
-                            .apply()
-                    }
-                )
-            }
+            PremiumScreen(
+                data = data,
+                scheduleUnavailable = errorMsg != null,
+                weather = weather,
+                now = now,
+                isPrayerWindow = isPrayerWindow,
+                preferences = displayPreferences.value,
+                onPreferences = { updated ->
+                    displayPreferences.value = updated
+                    context.getSharedPreferences("marhaba_display", 0).edit()
+                        .putBoolean("arabic", updated.arabic)
+                        .putBoolean("clock24", updated.clock24)
+                        .putBoolean("reduceMotion", updated.reduceMotion)
+                        .apply()
+                }
+            )
         }
     }
 }
-
-@Composable
-private fun LoadingScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Loading Prayer Times…", color = Amber, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun ErrorScreen(msg: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Error Loading Data", color = Color(0xFFEF4444), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(msg, color = Color(0xFF9CA3AF), fontSize = 16.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("Retrying automatically…", color = Color(0xFF6B7280), fontSize = 14.sp)
-        }
-    }
-}
-
-// ---- Weather icons (animated) ----------------------------------------------
 
 @Composable
 internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier = Modifier) {
@@ -447,154 +401,15 @@ internal fun StreamView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val urlIndex = remember { intArrayOf(0) }
-    val urls = remember { mutableListOf(MECCA_HLS_PRIMARY, MECCA_HLS_FALLBACK) }
-    val sourceInitialized = remember { booleanArrayOf(false) }
-    val hasOfficialPrimary = remember { booleanArrayOf(false) }
-    val playbackScope = rememberCoroutineScope()
-    val handler = remember { Handler(Looper.getMainLooper()) }
-
-    // Makkah video is always silent; only scheduled/test adhan can be heard.
-    // stall-watchdog bookkeeping
-    val lastPos = remember { longArrayOf(0L) }
-    val lastProgressTs = remember { longArrayOf(0L) }
-    val liveFailCount = remember { intArrayOf(0) }
-
-    val livePlayer = remember {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(OfficialMakkahStream.USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Referer" to OfficialMakkahStream.PAGE, "Origin" to "https://aloula.sba.sa"))
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
-        ExoPlayer.Builder(context)
-            // The HD source publishes 10–12-second segments. Keep enough video
-            // queued to bridge a late segment instead of hovering at the live edge.
-            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 45000, 5000, 10000)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build())
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build().apply {
-                repeatMode = Player.REPEAT_MODE_ALL
-                volume = 0f // video is permanently muted
-                // Prefer the official 1080p rendition; retain lower qualities for resilience.
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setMaxVideoSize(1920, 1080)
-                    .setForceHighestSupportedBitrate(true)
-                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
-                    .build()
-            }
-    }
-    LaunchedEffect(livePlayer) {
-        val official = OfficialMakkahStream.resolve()
-        if (official != null) {
-            urls.add(0, official)
-            hasOfficialPrimary[0] = true
-        }
-        sourceInitialized[0] = true
-        livePlayer.setMediaItem(liveMediaItem(urls[0]))
-        livePlayer.playWhenReady = true
-        livePlayer.prepare()
-    }
-
-    // Self-healing reconnect for the silent live video.
-    DisposableEffect(livePlayer) {
-        var disposed = false
-        var lastOfficialRefresh = 0L
-        // Reload the live stream at the live edge, alternating source after repeated trouble.
-        fun recoverLive(switchUrl: Boolean) {
-            try {
-                if (switchUrl) urlIndex[0] = (urlIndex[0] + 1) % urls.size
-                livePlayer.stop(); livePlayer.clearMediaItems()
-                livePlayer.setMediaItem(liveMediaItem(urls[urlIndex[0]]))
-                livePlayer.prepare()
-                livePlayer.seekToDefaultPosition() // jump to the live edge
-                livePlayer.playWhenReady = true
-                lastPos[0] = 0L
-                lastProgressTs[0] = SystemClock.elapsedRealtime()
-            } catch (_: Exception) {}
-        }
-
-        LivePlaybackDiagnostics.droppedFrames = 0
-        LivePlaybackDiagnostics.rebuffers = 0
-        var hasPlayedLive = false
-        var wasBuffering = false
-        val frameListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-            override fun onDroppedVideoFrames(
-                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                droppedFrames: Int, elapsedMs: Long
-            ) { LivePlaybackDiagnostics.droppedFrames += droppedFrames }
-        }
-        livePlayer.addAnalyticsListener(frameListener)
-        val liveListener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                val buffering = playbackState == Player.STATE_BUFFERING
-                if (buffering && !wasBuffering && hasPlayedLive) LivePlaybackDiagnostics.rebuffers++
-                wasBuffering = buffering
-                if (playbackState == Player.STATE_READY) hasPlayedLive = true
-                LivePlaybackDiagnostics.state = when (playbackState) {
-                    Player.STATE_BUFFERING -> "Loading video"
-                    Player.STATE_READY -> "Playing"
-                    else -> "Connecting"
+    val livePlayer = remember { createMakkahPlayer(context) }
+    LaunchedEffect(livePlayer, lifecycleOwner) {
+        try {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { LivePlaybackDiagnostics.restartRequest }.collectLatest {
+                    playMakkah(livePlayer)
                 }
             }
-            override fun onEvents(player: Player, events: Player.Events) {
-                livePlayer.videoFormat?.let { format ->
-                    LivePlaybackDiagnostics.quality = "${format.height}p" +
-                        if (format.frameRate > 0) " · ${"%.1f".format(Locale.US, format.frameRate)} fps source" else ""
-                }
-            }
-            override fun onPlayerError(error: PlaybackException) {
-                handler.postDelayed({
-                    playbackScope.launch {
-                        // A fresh public URL renews expired CDN authorization. Limit
-                        // refresh attempts so a CDN outage falls back rather than loops.
-                        val nowT = SystemClock.elapsedRealtime()
-                        val canRefresh = hasOfficialPrimary[0] && urlIndex[0] == 0 &&
-                            (lastOfficialRefresh == 0L || nowT - lastOfficialRefresh > 300000L)
-                        val fresh = if (canRefresh) {
-                            lastOfficialRefresh = nowT
-                            OfficialMakkahStream.resolve()
-                        } else null
-                        if (!disposed) {
-                            if (fresh != null) urls[0] = fresh
-                            recoverLive(switchUrl = fresh == null)
-                        }
-                    }
-                }, 3000)
-            }
-        }
-
-        val watchdog = object : Runnable {
-            override fun run() {
-                try {
-                    val nowT = SystemClock.elapsedRealtime()
-                    if (sourceInitialized[0] && livePlayer.playWhenReady) {
-                        LivePlaybackDiagnostics.bufferSeconds = (livePlayer.totalBufferedDuration / 1000).toInt()
-                        val state = livePlayer.playbackState
-                        val pos = livePlayer.currentPosition
-                        if (lastProgressTs[0] == 0L) lastProgressTs[0] = nowT
-                        if (state == Player.STATE_READY && livePositionChanged(lastPos[0], pos)) {
-                            lastPos[0] = pos; lastProgressTs[0] = nowT; liveFailCount[0] = 0
-                        } else if (state == Player.STATE_IDLE || (nowT - lastProgressTs[0]) > 45000L) {
-                            liveFailCount[0]++
-                            recoverLive(switchUrl = liveFailCount[0] >= 2)
-                            if (liveFailCount[0] >= 2) liveFailCount[0] = 0
-                        }
-                    }
-                } catch (_: Exception) {}
-                handler.postDelayed(this, 4000)
-            }
-        }
-        handler.postDelayed(watchdog, 6000)
-
-        livePlayer.addListener(liveListener)
-        onDispose {
-            disposed = true
-            handler.removeCallbacksAndMessages(null)
-            livePlayer.removeListener(liveListener)
-            livePlayer.removeAnalyticsListener(frameListener)
+        } finally {
             livePlayer.release()
         }
     }
@@ -634,10 +449,7 @@ internal fun StreamView(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
-                    livePlayer.playWhenReady = true; livePlayer.play()
-                }
-                Lifecycle.Event.ON_STOP -> { livePlayer.pause(); adhanPlayer.pause() }
+                Lifecycle.Event.ON_STOP -> adhanPlayer.pause()
                 else -> {}
             }
         }
@@ -674,21 +486,12 @@ internal fun StreamView(
                     useController = false
                     setShutterBackgroundColor(AndroidColor.BLACK)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    setKeepContentOnPlayerReset(true)
+                    setKeepContentOnPlayerReset(false)
                 }
                 BroadcastVideoFrame(ctx).apply { addView(video) }
             }
         )
-        Row(Modifier.align(Alignment.TopStart).padding(14.dp)
-            .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .55f))
-            .border(1.dp, Color.White.copy(alpha = .22f), RoundedCornerShape(50))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF74D9AE)))
-            Text("MAKKAH LIVE", color = Color.White, fontSize = 10.sp,
-                letterSpacing = 1.sp, fontWeight = FontWeight.Medium)
-        }
+        MakkahOverlay(Modifier.matchParentSize())
         if (adhanPlaying) {
             Text("Adhan  ·  الأذان", color = Amber, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)
@@ -768,25 +571,6 @@ private fun parseMinutes(hhmm: String?): Int? {
     val m = p.getOrNull(1)?.toIntOrNull() ?: return null
     return h * 60 + m
 }
-
-// HLS positions are relative to a sliding playlist: healthy playback can move
-// backwards numerically each time an old segment leaves the window.
-internal fun livePositionChanged(previous: Long, current: Long): Boolean =
-    kotlin.math.abs(current - previous) > 250L
-
-// Live HLS media item with a target live-edge offset so the player can re-sync to "now".
-private fun liveMediaItem(url: String): MediaItem =
-    MediaItem.Builder()
-        .setUri(url)
-        .setLiveConfiguration(
-            MediaItem.LiveConfiguration.Builder()
-                .setTargetOffsetMs(25000)
-                // Keep a steady cadence instead of accelerating/decelerating to chase live.
-                .setMinPlaybackSpeed(1f)
-                .setMaxPlaybackSpeed(1f)
-                .build()
-        )
-        .build()
 
 private fun fmt(date: Date, pattern: String): String = SimpleDateFormat(pattern, Locale.US).format(date)
 private fun fmtLocale(date: Date, pattern: String, locale: Locale): String = SimpleDateFormat(pattern, locale).format(date)
