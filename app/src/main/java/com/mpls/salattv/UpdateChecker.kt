@@ -266,12 +266,14 @@ object UpdateChecker {
         activeSession = null
         val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
             ?.replace(Regex("[\\r\\n]+"), " ")?.take(240)?.takeIf { it.isNotBlank() }
-        status = when (result) {
-            PackageInstaller.STATUS_SUCCESS -> "Update installed."
-            PackageInstaller.STATUS_FAILURE_ABORTED -> "Update downloaded. Android stopped or canceled installation."
-            PackageInstaller.STATUS_FAILURE_BLOCKED -> "Update downloaded. Android blocked installation."
-            PackageInstaller.STATUS_FAILURE_STORAGE -> "Update downloaded. Free up space on this device and try again."
-            PackageInstaller.STATUS_FAILURE_CONFLICT -> "Update downloaded. Android found a conflict with the installed app."
+        status = when {
+            result == PackageInstaller.STATUS_SUCCESS -> "Update installed."
+            detail?.contains("INSTALL_FAILED_VERIFICATION_FAILURE") == true ->
+                "Update downloaded. Android’s security check blocked installation."
+            result == PackageInstaller.STATUS_FAILURE_ABORTED -> "Update downloaded. Android stopped or canceled installation."
+            result == PackageInstaller.STATUS_FAILURE_BLOCKED -> "Update downloaded. Android blocked installation."
+            result == PackageInstaller.STATUS_FAILURE_STORAGE -> "Update downloaded. Free up space on this device and try again."
+            result == PackageInstaller.STATUS_FAILURE_CONFLICT -> "Update downloaded. Android found a conflict with the installed app."
             else -> "Update downloaded. Android could not install it."
         }
         if (detail != null && result != PackageInstaller.STATUS_SUCCESS) status += " $detail"

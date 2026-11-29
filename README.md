@@ -23,7 +23,7 @@ Active Android sources are under `app/src/main/java/com/mpls/salattv/`.
 `PremiumDisplay.kt` owns the display/settings; `MainActivity.kt` owns scheduling, and `MakkahPlayback.kt` manages the live video session.
 The old top-level `MainActivity.kt` is not compiled by Android.
 
-Pushes to `main` build and publish a numeric GitHub release containing `app-debug.apk`.
+Pushes to `main` publish a signed, non-debuggable APK. Its GitHub asset keeps the existing `app-debug.apk` filename so previously installed versions can find the update.
 Keep the existing application ID and signing key for upgrade compatibility.
 Devices check 15 seconds after launch and approximately every 15 minutes. An update is downloaded and verified for size, package, build number and signing key before settings offers installation. Select **Install update**, then **Continue installation** to open Android’s approval screen. An aborted or blocked installation is reported separately from a download error. A verified APK stays in the cache for retry, and Android controls permission and final approval.
 
