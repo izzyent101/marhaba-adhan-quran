@@ -9,38 +9,16 @@ android {
 
     defaultConfig {
         applicationId = "com.mpls.salattv"
-        minSdk = 24
+        minSdk = 28
         targetSdk = 34
-        // versionCode is supplied by CI (-PversionCode=<n>) so each GitHub build
-        // gets a higher number, which drives over-the-air updates. Falls back to
-        // 1000 for local builds.
+        // Supply the next numeric release tag with -PversionCode when cutting a release.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1000
-        versionName = (project.findProperty("versionName") as String?) ?: "2.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "2.1"
     }
 
-    signingConfigs {
-        // Fixed signing key committed to the repo so EVERY CI build is signed
-        // identically. Without this, each ephemeral GitHub runner generated a new
-        // debug key, causing "App not installed (conflicts with existing package)"
-        // on update. With a stable key, OTA updates install over each other.
-        create("shared") {
-            storeFile = file("marhaba.keystore")
-            storePassword = "marhaba2026"
-            keyAlias = "marhaba"
-            keyPassword = "marhaba2026"
-        }
-    }
-
+    // Release builds are signed outside Gradle with a private, rotated key.
     buildTypes {
-        getByName("debug") {
-            isMinifyEnabled = false
-            isDebuggable = true
-            signingConfig = signingConfigs.getByName("shared")
-        }
-        getByName("release") {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
-        }
+        getByName("release") { isMinifyEnabled = false }
     }
 
     compileOptions {

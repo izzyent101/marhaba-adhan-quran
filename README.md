@@ -2,7 +2,7 @@
 
 Native Kotlin / Jetpack Compose wall display for Marhaba Grill, Minneapolis 55408.
 
-## Marhaba 2.0
+## Marhaba 2.1
 
 - Marhaba branding, clean prayer cards, larger Makkah view, bilingual prayer schedule, local weather and sunrise. The schedule is titled “Today’s Prayer Times for Minneapolis, MN 55408.”
 - The settings gear starts hidden. Any screen tap or a remote direction/OK/Menu press reveals it and focuses it; a subsequent OK opens settings. It hides after eight seconds of inactivity. Clock/header spacing stays fixed; settings remains accessible while its dialog is open.
@@ -12,9 +12,9 @@ Native Kotlin / Jetpack Compose wall display for Marhaba Grill, Minneapolis 5540
 - Video starts independently of prayer data and reconnects if frames stop arriving. The official broadcaster’s playback link is resolved fresh on each official attempt. The player adapts up to the broadcaster’s 1920×1080 quality, with a secondary feed available during outages. The video stays muted and uses native surface rendering.
 - The gear opens a manual reconnect control and reports stream quality, buffered time, loading interruptions, and dropped frames. Reduce background motion keeps the time-based sky colors and releases the cloud decoder.
 - A quiet display: continuous Quran playback, playlist fetching, progress writes, equalizer and mute controls have been removed. The live video audio track stays disabled. The only audible media is the scheduled adhan, or an explicit full-volume adhan test in Display & updates.
-- Adhan remains a separate player at 100% with the existing supported-device boost. A small bilingual indicator appears only while adhan is playing. Prayer time keeps a reflection message visible for 15 minutes.
+- Adhan plays at 100% app volume using a bundled Cairo field recording in lossless FLAC. Display settings can preview it or store a WAV, FLAC, AAC or MP3 recording from local storage, including USB on devices that expose it in the Android file picker. A small bilingual indicator appears only while adhan is playing. Prayer time keeps a reflection message visible for 15 minutes.
 - A uniform, top-anchored video crop hides the broadcaster’s bottom reader-name/clock strip without stretching the camera picture. The native crop retains the separate video surface. Broadcast graphics that change location may need a different crop.
-- Weather shows the next sunrise or sunset.
+- Weather shows the next sunrise or sunset. The current Minneapolis prayer schedule is saved for same-day restarts during a connection outage.
 - Next prayer means Fajr, Dhuhr, Asr, Maghrib or Isha. Sunrise has its own weather-strip display. After Isha, the next Fajr estimate uses today's Fajr until the midnight refresh.
 
 ## Source and release
@@ -23,9 +23,22 @@ Active Android sources are under `app/src/main/java/com/mpls/salattv/`.
 `PremiumDisplay.kt` owns the display/settings; `MainActivity.kt` owns scheduling, and `MakkahPlayback.kt` manages the live video session.
 The old top-level `MainActivity.kt` is not compiled by Android.
 
-Pushes to `main` publish a signed, non-debuggable APK. Its GitHub asset keeps the existing `app-debug.apk` filename so previously installed versions can find the update.
-Keep the existing application ID and signing key for upgrade compatibility.
-Devices check 15 seconds after launch and approximately every 15 minutes. An update is downloaded and verified for size, package, build number and signing key before settings offers installation. Select **Install update**, then **Continue installation** to open Android’s approval screen. An aborted or blocked installation is reported separately from a download error. A verified APK stays in the cache for retry, and Android controls permission and final approval.
+GitHub Actions tests, lints and builds an unsigned APK. Public releases are signed offline using the private replacement key and the checked-in public signing lineage. The legacy key was present in public history and must not be used to sign new builds. Do not add a private key or password to the repository.
+
+For a signed build, assemble with the next numeric release code using `-PversionCode` and `-PversionName`. Use Android SDK Build Tools 36 and the private keystore:
+
+```sh
+apksigner sign --ks "$MARHABA_RELEASE_KEYSTORE" --ks-key-alias marhaba \
+  --lineage signing/marhaba.lineage --rotation-min-sdk-version 28 \
+  --v1-signing-enabled false --v2-signing-enabled false \
+  --v3-signing-enabled true --out app-debug.apk \
+  app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose --print-certs app-debug.apk
+```
+
+Use a stock Play Protect device to validate the signed APK by upgrading from the last installed release before publishing it. Keep the `app-debug.apk` asset name and numeric release tag. The version requires Android 9 or later. Older builds match the previous certificate exactly in their in-app updater, so the first rotated build uses Android’s regular installer. Play Protect and installer approval still apply.
+
+The display checks GitHub's latest release after launch and then about every 15 minutes. When an update is available, **View update** in settings opens its official download page. The app does not download APKs or request Android’s package-install permission.
 
 ## Verification
 

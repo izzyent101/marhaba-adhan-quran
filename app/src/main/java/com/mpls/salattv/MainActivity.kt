@@ -1,7 +1,6 @@
 package com.mpls.salattv
 
 import android.graphics.Color as AndroidColor
-import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -73,10 +72,6 @@ import java.util.TimeZone
 
 // The scheduled adhan is the only audible media in the app.
 internal const val ADHAN_VOLUME = 1.0f
-private const val ADHAN_BOOST_MB = 600 // +6 dB extra boost (file is already loud-mastered)
-// HD adhan (Mishary Al-Afasy, loudness-mastered) played at each prayer, 100% volume.
-private const val ADHAN_URL =
-    "https://github.com/izzyent101/marhaba-adhan-quran/releases/download/quran-audio/adhan.mp3"
 // Keep the prayer-time visual message visible for 15 minutes.
 private const val PRAYER_WINDOW_MS = 15L * 60L * 1000L
 private const val UPDATE_CHECK_INTERVAL_MS = 15L * 60L * 1000L // every 15 minutes
@@ -129,11 +124,6 @@ class MainActivity : ComponentActivity() {
         }, 250)
     }
 
-    override fun onResume() {
-        super.onResume()
-        UpdateChecker.refreshInstallPermission(this)
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) forceImmersive()
@@ -146,7 +136,7 @@ class MainActivity : ComponentActivity() {
 fun MarhabaApp() {
     val context = LocalContext.current
     val displayPreferences = rememberDisplayPreferences()
-    var prayerData by remember { mutableStateOf<PrayerData?>(null) }
+    var prayerData by remember { mutableStateOf(PrayerRepository.todayCached(context)) }
     var weather by remember { mutableStateOf<WeatherData?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Date()) }
@@ -159,24 +149,20 @@ fun MarhabaApp() {
     }
 
     // Prayer data: load now, reload just after midnight, forever.
-    // If a refresh fails, keep retrying every 10 minutes so the display never
-    // sits on yesterday's times for a whole day.
+    // Retry once a minute on failure and use the cached schedule only on its local date.
     LaunchedEffect(Unit) {
-        var lastFetchDay = -1
         while (true) {
-            try {
-                prayerData = PrayerRepository.fetchPrayerData()
+            val refreshed = try {
+                prayerData = PrayerRepository.fetchPrayerData(context)
                 errorMsg = null
-                lastFetchDay = Calendar.getInstance(TimeZone.getTimeZone("America/Chicago")).get(Calendar.DAY_OF_YEAR)
-            } catch (e: Exception) {
-                if (prayerData == null) errorMsg = "Failed to load prayer times."
+                true
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (prayerData?.localDate != PrayerRepository.localDate()) errorMsg = "Failed to load prayer times."
+                false
             }
-            val fresh = lastFetchDay == Calendar.getInstance(TimeZone.getTimeZone("America/Chicago")).get(Calendar.DAY_OF_YEAR)
-            val delayMs = when {
-                prayerData == null -> 60_000L
-                !fresh -> 10L * 60L * 1000L
-                else -> millisUntilAfterMidnight()
-            }
+            val delayMs = if (refreshed) millisUntilAfterMidnight() else 60_000L
             kotlinx.coroutines.delay(delayMs)
         }
     }
@@ -193,13 +179,13 @@ fun MarhabaApp() {
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(15_000L) // small delay after launch
-            UpdateChecker.checkForUpdate(context)
+            UpdateChecker.checkForUpdate()
             kotlinx.coroutines.delay(UPDATE_CHECK_INTERVAL_MS)
         }
     }
 
     // Prayer-time trigger: play the adhan and show the prayer-time message.
-    val data = prayerData
+    val data = prayerData?.takeIf { it.localDate == PrayerRepository.localDate(now) }
     LaunchedEffect(now, data) {
         if (data == null) return@LaunchedEffect
         if (now.time >= prayerWindowUntil) {
@@ -419,8 +405,6 @@ internal fun StreamView(
     val finishTest by rememberUpdatedState(onAdhanTestFinished)
     var adhanPlaying by remember { mutableStateOf(false) }
     val adhanPlayer = remember { ExoPlayer.Builder(context).build() }
-    // Loudness booster attached to the adhan's audio session (+6 dB).
-    val adhanBooster = remember { arrayOfNulls<LoudnessEnhancer>(1) }
     DisposableEffect(adhanPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -428,20 +412,10 @@ internal fun StreamView(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { adhanPlaying = isPlaying }
             override fun onPlayerError(error: PlaybackException) { finishTest() }
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                try {
-                    adhanBooster[0]?.release()
-                    adhanBooster[0] = LoudnessEnhancer(audioSessionId).apply {
-                        setTargetGain(ADHAN_BOOST_MB)
-                        enabled = true
-                    }
-                } catch (_: Exception) {}
-            }
         }
         adhanPlayer.addListener(listener)
         onDispose {
             adhanPlayer.removeListener(listener)
-            try { adhanBooster[0]?.release() } catch (_: Exception) {}
             adhanPlayer.release()
         }
     }
@@ -458,10 +432,10 @@ internal fun StreamView(
     }
 
     val adhanActive = isPrayerWindow || adhanTest
-    LaunchedEffect(adhanActive) {
+    LaunchedEffect(isPrayerWindow, adhanActive) {
         if (adhanActive) {
             try {
-                adhanPlayer.setMediaItem(MediaItem.fromUri(ADHAN_URL))
+                adhanPlayer.setMediaItem(MediaItem.fromUri(AdhanAudio.playbackUri(context)))
                 adhanPlayer.volume = ADHAN_VOLUME
                 adhanPlayer.prepare()
                 adhanPlayer.playWhenReady = true

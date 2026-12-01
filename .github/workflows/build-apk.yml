@@ -1,12 +1,14 @@
-name: Build APK
+name: Validate Android build
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -29,41 +31,19 @@ jobs:
           log-accepted-android-sdk-licenses: false
 
       - name: Install SDK packages
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: "8.7"
 
-      - name: Compute version code
-        id: ver
-        # Base 1030 so builds from this new repo outrank the last build (1029)
-        # of the old repo — devices already installed will accept the update.
-        run: echo "vc=$((1030 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
-        env:
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-
       - name: Test, lint and build APK
-        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PversionCode=${{ steps.ver.outputs.vc }} -PversionName=2.0 --no-daemon --stacktrace
+        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Stage APK under the existing update filename
-        run: cp app/build/outputs/apk/release/app-release.apk app-debug.apk
-
-      - name: Upload APK artifact
+      - name: Upload unsigned build for validation
         uses: actions/upload-artifact@v4
         with:
-          name: marhaba-grill-tv-apk
-          path: app-debug.apk
+          name: marhaba-unsigned-build
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-
-      - name: Publish GitHub Release (enables OTA updates)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.vc }}
-          name: Marhaba 2.0 (Build ${{ steps.ver.outputs.vc }})
-          files: app-debug.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

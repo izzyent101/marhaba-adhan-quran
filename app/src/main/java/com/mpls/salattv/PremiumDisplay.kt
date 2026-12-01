@@ -1,6 +1,8 @@
 package com.mpls.salattv
 
 import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -200,7 +202,7 @@ internal fun PremiumScreen(
             }
         }
     }
-    if (settingsOpen) DisplaySettings(preferences, testingAdhan,
+    if (settingsOpen) DisplaySettings(preferences, testingAdhan, isPrayerWindow,
         onToggleAdhanTest = { testingAdhan = !testingAdhan },
         onUpdate = { scope.launch { UpdateChecker.updateAction(context) } }, onDismiss = { settingsOpen = false }) {
         onPreferences(it)
@@ -240,7 +242,7 @@ private fun Modifier.panel(): Modifier = clip(RoundedCornerShape(22.dp))
         Color.White.copy(alpha = .06f), Color.White.copy(alpha = .22f))), RoundedCornerShape(22.dp))
 
 @Composable
-private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
+private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean, isPrayerWindow: Boolean,
     onToggleAdhanTest: () -> Unit, onUpdate: () -> Unit, onDismiss: () -> Unit, onSave: (DisplayPreferences) -> Unit) {
     val context = LocalContext.current
     DisposableEffect(Unit) {
@@ -248,6 +250,26 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
         onDispose {
             SettingsVisibility.dialogOpen = false
             SettingsVisibility.reveal()
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var customAdhan by remember { mutableStateOf(AdhanAudio.customFile(context).isFile) }
+    var importingAdhan by remember { mutableStateOf(false) }
+    var audioStatus by remember { mutableStateOf<String?>(null) }
+    val pickAdhan = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            importingAdhan = true
+            try {
+                AdhanAudio.import(context, uri)
+                customAdhan = true
+                audioStatus = "Recording saved on this TV."
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                audioStatus = error.message ?: "Couldn’t import audio."
+            } finally {
+                importingAdhan = false
+            }
         }
     }
     var draft by remember { mutableStateOf(initial) }
@@ -266,11 +288,24 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean,
                     Text("Buffer ${LivePlaybackDiagnostics.bufferSeconds}s · Interruptions ${LivePlaybackDiagnostics.rebuffers} · Reconnects ${LivePlaybackDiagnostics.reconnects}",
                         fontSize = 12.sp)
                     Text("Dropped frames ${LivePlaybackDiagnostics.droppedFrames}", fontSize = 12.sp)
-                    Text("Quiet display · Adhan at prayer times", color = Gold, fontSize = 12.sp)
-                    Text("Live video is silent. The scheduled adhan plays at 100% in-app volume.", color = Muted, fontSize = 12.sp)
-                    OutlinedButton(onClick = onToggleAdhanTest) {
-                        Text(if (testingAdhan) "Stop adhan test" else "Test adhan · Full volume")
+                    Text(if (customAdhan) "Adhan · Your recording" else "Adhan · Cairo, Egypt", color = Gold)
+                    Text("Plays offline at prayer times. Uses your TV’s media volume.", color = Muted, fontSize = 12.sp)
+                    OutlinedButton(enabled = !isPrayerWindow && !importingAdhan, onClick = onToggleAdhanTest) {
+                        Text(if (testingAdhan) "Stop adhan test" else "Test adhan")
                     }
+                    OutlinedButton(enabled = !testingAdhan && !importingAdhan && !isPrayerWindow, onClick = {
+                        try { pickAdhan.launch(arrayOf("audio/*")) }
+                        catch (_: android.content.ActivityNotFoundException) { audioStatus = "This TV has no audio file picker." }
+                    }) { Text(if (importingAdhan) "Saving recording…" else "Choose an adhan recording") }
+                    if (customAdhan) {
+                        TextButton(enabled = !testingAdhan && !importingAdhan && !isPrayerWindow, onClick = {
+                            if (AdhanAudio.customFile(context).delete()) {
+                                customAdhan = false
+                                audioStatus = null
+                            }
+                        }) { Text("Use the Cairo recording") }
+                    }
+                    audioStatus?.let { Text(it, color = Muted, fontSize = 12.sp) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Reduce background motion", Modifier.weight(1f))
                         Switch(draft.reduceMotion, { draft = draft.copy(reduceMotion = it) })
