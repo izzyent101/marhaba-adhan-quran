@@ -142,6 +142,7 @@ fun MarhabaApp() {
     var now by remember { mutableStateOf(Date()) }
     // End of the prayer-time visual window.
     var prayerWindowUntil by remember { mutableStateOf(0L) }
+    var scheduledAdhan by remember { mutableStateOf<AdhanRecording?>(null) }
 
     // Clock tick (minute resolution displayed).
     LaunchedEffect(Unit) {
@@ -194,8 +195,10 @@ fun MarhabaApp() {
                 Locale.US, "%02d:%02d",
                 cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE)
             )
-            if (ADHAN_PRAYERS.any { data.timings[it] == cur }) {
+            val prayer = ADHAN_PRAYERS.firstOrNull { data.timings[it] == cur }
+            if (prayer != null) {
                 prayerWindowUntil = now.time + PRAYER_WINDOW_MS
+                scheduledAdhan = AdhanRecording.forPrayer(prayer)
             }
         }
     }
@@ -216,7 +219,7 @@ fun MarhabaApp() {
                 scheduleUnavailable = errorMsg != null,
                 weather = weather,
                 now = now,
-                isPrayerWindow = isPrayerWindow,
+                scheduledAdhan = scheduledAdhan.takeIf { isPrayerWindow },
                 preferences = displayPreferences.value,
                 onPreferences = { updated ->
                     displayPreferences.value = updated
@@ -380,8 +383,8 @@ internal fun SunriseIcon(modifier: Modifier = Modifier) {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun StreamView(
-    isPrayerWindow: Boolean,
-    adhanTest: Boolean,
+    scheduledAdhan: AdhanRecording?,
+    adhanTest: AdhanRecording?,
     onAdhanTestFinished: () -> Unit
 ) {
     val context = LocalContext.current
@@ -431,11 +434,11 @@ internal fun StreamView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val adhanActive = isPrayerWindow || adhanTest
-    LaunchedEffect(isPrayerWindow, adhanActive) {
-        if (adhanActive) {
+    val recording = scheduledAdhan ?: adhanTest
+    LaunchedEffect(scheduledAdhan, recording) {
+        if (recording != null) {
             try {
-                adhanPlayer.setMediaItem(MediaItem.fromUri(AdhanAudio.playbackUri(context)))
+                adhanPlayer.setMediaItem(MediaItem.fromUri(AdhanAudio.playbackUri(context, recording)))
                 adhanPlayer.volume = ADHAN_VOLUME
                 adhanPlayer.prepare()
                 adhanPlayer.playWhenReady = true

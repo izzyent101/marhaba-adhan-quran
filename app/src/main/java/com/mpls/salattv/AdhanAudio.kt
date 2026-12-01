@@ -9,16 +9,29 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal enum class AdhanRecording(val label: String, val fileName: String) {
+    FAJR("Fajr adhan", "adhan-fajr.custom"),
+    STANDARD("Standard adhan", "adhan.custom");
+
+    companion object {
+        fun forPrayer(prayer: String): AdhanRecording = if (prayer == "Fajr") FAJR else STANDARD
+    }
+}
+
 /** Keep a local copy so source media stays available after unplugging the USB drive. */
 internal object AdhanAudio {
-    fun customFile(context: Context): File = File(context.filesDir, "adhan.custom")
-    fun playbackUri(context: Context): Uri {
-        val custom = customFile(context)
-        return if (custom.isFile) Uri.fromFile(custom)
+    fun customFile(context: Context, recording: AdhanRecording): File =
+        File(context.filesDir, recording.fileName)
+
+    fun playbackUri(context: Context, recording: AdhanRecording): Uri {
+        val custom = customFile(context, recording)
+        if (custom.isFile) return Uri.fromFile(custom)
+        val standard = customFile(context, AdhanRecording.STANDARD)
+        return if (standard.isFile) Uri.fromFile(standard)
         else Uri.parse("android.resource://${context.packageName}/${R.raw.adhan_cairo}")
     }
 
-    suspend fun import(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun import(context: Context, recording: AdhanRecording, uri: Uri) = withContext(Dispatchers.IO) {
         val temporary = File.createTempFile("adhan-", ".audio", context.filesDir)
         try {
             val input = checkNotNull(context.contentResolver.openInputStream(uri)) { "Couldn’t open the audio file." }
@@ -47,7 +60,7 @@ internal object AdhanAudio {
                 extractor.release()
             }
             ensureActive()
-            check(temporary.renameTo(customFile(context))) { "Couldn’t save the audio file." }
+            check(temporary.renameTo(customFile(context, recording))) { "Couldn’t save the audio file." }
         } finally {
             temporary.delete()
         }
