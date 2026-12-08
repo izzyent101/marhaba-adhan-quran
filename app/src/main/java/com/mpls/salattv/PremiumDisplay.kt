@@ -1,8 +1,6 @@
 package com.mpls.salattv
 
 import kotlinx.coroutines.launch
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,14 +67,13 @@ internal fun rememberDisplayPreferences(): MutableState<DisplayPreferences> {
 @Composable
 internal fun PremiumScreen(
     data: PrayerData?, scheduleUnavailable: Boolean, weather: WeatherData?, now: Date,
-    scheduledAdhan: AdhanRecording?,
+    isPrayerWindow: Boolean,
     preferences: DisplayPreferences, onPreferences: (DisplayPreferences) -> Unit
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
-    var testingAdhan by remember { mutableStateOf<AdhanRecording?>(null) }
-    val isPrayerWindow = scheduledAdhan != null
-    LaunchedEffect(scheduledAdhan) {
-        if (scheduledAdhan != null) testingAdhan = null
+    var testingAdhan by remember { mutableStateOf(false) }
+    LaunchedEffect(isPrayerWindow) {
+        if (isPrayerWindow) testingAdhan = false
     }
     val timings = data?.timings.orEmpty()
     val next = computeNextPrayer(timings, now)
@@ -138,7 +135,7 @@ internal fun PremiumScreen(
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(15.dp)) {
             Box(Modifier.weight(.66f).fillMaxHeight()) {
-                StreamView(scheduledAdhan, testingAdhan, onAdhanTestFinished = { testingAdhan = null })
+                StreamView(isPrayerWindow, testingAdhan, onAdhanTestFinished = { testingAdhan = false })
             }
             Column(Modifier.weight(.34f).fillMaxHeight().panel()
                 .padding(horizontal = 19.dp, vertical = 12.dp)) {
@@ -207,7 +204,7 @@ internal fun PremiumScreen(
         }
     }
     if (settingsOpen) DisplaySettings(preferences, testingAdhan, isPrayerWindow,
-        onToggleAdhanTest = { recording -> testingAdhan = recording.takeUnless { it == testingAdhan } },
+        onToggleAdhanTest = { testingAdhan = !testingAdhan },
         onUpdate = { scope.launch { UpdateChecker.updateAction(context) } }, onDismiss = { settingsOpen = false }) {
         onPreferences(it)
         settingsOpen = false
@@ -246,8 +243,8 @@ private fun Modifier.panel(): Modifier = clip(RoundedCornerShape(22.dp))
         Color.White.copy(alpha = .06f), Color.White.copy(alpha = .22f))), RoundedCornerShape(22.dp))
 
 @Composable
-private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: AdhanRecording?, isPrayerWindow: Boolean,
-    onToggleAdhanTest: (AdhanRecording) -> Unit, onUpdate: () -> Unit, onDismiss: () -> Unit, onSave: (DisplayPreferences) -> Unit) {
+private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: Boolean, isPrayerWindow: Boolean,
+    onToggleAdhanTest: () -> Unit, onUpdate: () -> Unit, onDismiss: () -> Unit, onSave: (DisplayPreferences) -> Unit) {
     val context = LocalContext.current
     DisposableEffect(Unit) {
         SettingsVisibility.dialogOpen = true
@@ -272,10 +269,10 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: AdhanReco
                     Text("Buffer ${LivePlaybackDiagnostics.bufferSeconds}s · Interruptions ${LivePlaybackDiagnostics.rebuffers} · Reconnects ${LivePlaybackDiagnostics.reconnects}",
                         fontSize = 12.sp)
                     Text("Dropped frames ${LivePlaybackDiagnostics.droppedFrames}", fontSize = 12.sp)
-                    Text("Adhan recordings", color = Gold)
-                    Text("Saved on this TV for offline playback at prayer times.", color = Muted, fontSize = 12.sp)
-                    AdhanRecording.entries.forEach { recording ->
-                        AdhanRecordingSettings(recording, testingAdhan, isPrayerWindow, onToggleAdhanTest)
+                    Text("Adhan", color = Gold)
+                    Text("Qari Dr. Ahmad Nuaina · All five daily prayers", color = Muted, fontSize = 12.sp)
+                    OutlinedButton(enabled = !isPrayerWindow, onClick = onToggleAdhanTest) {
+                        Text(if (testingAdhan) "Stop preview" else "Preview adhan")
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Reduce background motion", Modifier.weight(1f))
@@ -296,67 +293,6 @@ private fun DisplaySettings(initial: DisplayPreferences, testingAdhan: AdhanReco
             },
             confirmButton = { TextButton(onClick = { onSave(draft) }) { Text("Save display") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-    }
-}
-
-@Composable
-private fun AdhanRecordingSettings(
-    recording: AdhanRecording,
-    testingAdhan: AdhanRecording?,
-    isPrayerWindow: Boolean,
-    onToggleAdhanTest: (AdhanRecording) -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val savedRecording = remember(context, recording) { AdhanAudio.customFile(context, recording) }
-    var installed by remember(savedRecording) { mutableStateOf(savedRecording.isFile) }
-    var saving by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    val pickAdhan = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            saving = true
-            try {
-                AdhanAudio.import(context, recording, uri)
-                installed = true
-                status = "Recording saved on this TV."
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                status = error.message ?: "Couldn’t import audio."
-            } finally {
-                saving = false
-            }
-        }
-    }
-
-    val isTesting = testingAdhan == recording
-    val canEdit = testingAdhan == null && !isPrayerWindow && !saving
-    val source = when {
-        installed -> "Your recording"
-        recording == AdhanRecording.FAJR -> "Uses the standard adhan until a Fajr recording is selected"
-        else -> "Cairo field recording"
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(recording.label, color = Cream, fontSize = 14.sp)
-        Text(source, color = Muted, fontSize = 12.sp)
-        OutlinedButton(enabled = canEdit || (isTesting && !isPrayerWindow), onClick = { onToggleAdhanTest(recording) }) {
-            Text(if (isTesting) "Stop test" else "Test ${recording.label}")
-        }
-        OutlinedButton(enabled = canEdit, onClick = {
-            try { pickAdhan.launch(arrayOf("audio/*")) }
-            catch (_: android.content.ActivityNotFoundException) { status = "This TV has no audio file picker." }
-        }) { Text(if (saving) "Saving recording…" else "Choose ${recording.label}") }
-        if (installed) {
-            TextButton(enabled = canEdit, onClick = {
-                if (savedRecording.delete()) {
-                    installed = false
-                    status = "Recording removed."
-                } else {
-                    status = "Couldn’t remove the recording."
-                }
-            }) { Text("Remove recording") }
-        }
-        status?.let { Text(it, color = Muted, fontSize = 12.sp) }
     }
 }
 

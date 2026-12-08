@@ -45,13 +45,8 @@ class SkyAndAudioTest {
         })
         assertEquals(samples.first().daylight, samples.last().daylight, 0f)
     }
-    @Test fun fajrUsesItsOwnRecordingAndTheOtherPrayersKeepTheExistingFile() {
-        assertEquals(AdhanRecording.FAJR, AdhanRecording.forPrayer("Fajr"))
-        for (prayer in listOf("Dhuhr", "Asr", "Maghrib", "Isha")) {
-            assertEquals(AdhanRecording.STANDARD, AdhanRecording.forPrayer(prayer))
-        }
-        assertEquals("adhan.custom", AdhanRecording.STANDARD.fileName)
-        assertNotEquals(AdhanRecording.STANDARD.fileName, AdhanRecording.FAJR.fileName)
+    @Test fun adhanPlaysAtAllFivePrayerTimes() {
+        assertEquals(listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"), ADHAN_PRAYERS)
     }
     @Test fun adhanRemainsAtFullVolume() {
         assertEquals(1f, ADHAN_VOLUME, 0f)

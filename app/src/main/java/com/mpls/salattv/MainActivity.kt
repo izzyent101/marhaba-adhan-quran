@@ -81,7 +81,7 @@ private const val UPDATE_CHECK_INTERVAL_MS = 15L * 60L * 1000L // every 15 minut
 private val Amber = Color(0xFFE6C784)
 private val AmberLight = Color(0xFFE6C784)
 
-private val ADHAN_PRAYERS = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
+internal val ADHAN_PRAYERS = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
 private val NEXT_PRAYER_CANDIDATES = ADHAN_PRAYERS
 
 class MainActivity : ComponentActivity() {
@@ -142,7 +142,6 @@ fun MarhabaApp() {
     var now by remember { mutableStateOf(Date()) }
     // End of the prayer-time visual window.
     var prayerWindowUntil by remember { mutableStateOf(0L) }
-    var scheduledAdhan by remember { mutableStateOf<AdhanRecording?>(null) }
 
     // Clock tick (minute resolution displayed).
     LaunchedEffect(Unit) {
@@ -198,7 +197,6 @@ fun MarhabaApp() {
             val prayer = ADHAN_PRAYERS.firstOrNull { data.timings[it] == cur }
             if (prayer != null) {
                 prayerWindowUntil = now.time + PRAYER_WINDOW_MS
-                scheduledAdhan = AdhanRecording.forPrayer(prayer)
             }
         }
     }
@@ -219,7 +217,7 @@ fun MarhabaApp() {
                 scheduleUnavailable = errorMsg != null,
                 weather = weather,
                 now = now,
-                scheduledAdhan = scheduledAdhan.takeIf { isPrayerWindow },
+                isPrayerWindow = isPrayerWindow,
                 preferences = displayPreferences.value,
                 onPreferences = { updated ->
                     displayPreferences.value = updated
@@ -383,8 +381,8 @@ internal fun SunriseIcon(modifier: Modifier = Modifier) {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun StreamView(
-    scheduledAdhan: AdhanRecording?,
-    adhanTest: AdhanRecording?,
+    isPrayerWindow: Boolean,
+    adhanTest: Boolean,
     onAdhanTestFinished: () -> Unit
 ) {
     val context = LocalContext.current
@@ -434,11 +432,11 @@ internal fun StreamView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val recording = scheduledAdhan ?: adhanTest
-    LaunchedEffect(scheduledAdhan, recording) {
-        if (recording != null) {
+    val playAdhan = isPrayerWindow || adhanTest
+    LaunchedEffect(isPrayerWindow, playAdhan) {
+        if (playAdhan) {
             try {
-                adhanPlayer.setMediaItem(MediaItem.fromUri(AdhanAudio.playbackUri(context, recording)))
+                adhanPlayer.setMediaItem(MediaItem.fromUri("android.resource://${context.packageName}/${R.raw.adhan_nuaina}"))
                 adhanPlayer.volume = ADHAN_VOLUME
                 adhanPlayer.prepare()
                 adhanPlayer.playWhenReady = true
