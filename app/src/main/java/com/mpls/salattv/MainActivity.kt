@@ -124,6 +124,11 @@ class MainActivity : ComponentActivity() {
         }, 250)
     }
 
+    override fun onResume() {
+        super.onResume()
+        UpdateChecker.refreshInstallPermission(this)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) forceImmersive()
@@ -179,7 +184,7 @@ fun MarhabaApp() {
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(15_000L) // small delay after launch
-            UpdateChecker.checkForUpdate()
+            UpdateChecker.checkForUpdate(context)
             kotlinx.coroutines.delay(UPDATE_CHECK_INTERVAL_MS)
         }
     }
@@ -412,7 +417,11 @@ internal fun StreamView(
                 if (state == Player.STATE_ENDED) finishTest()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { adhanPlaying = isPlaying }
-            override fun onPlayerError(error: PlaybackException) { finishTest() }
+            override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("MarhabaAdhan", "Adhan playback failed", error)
+                android.widget.Toast.makeText(context, "Adhan playback failed (${error.errorCodeName})", android.widget.Toast.LENGTH_LONG).show()
+                finishTest()
+            }
         }
         adhanPlayer.addListener(listener)
         onDispose {

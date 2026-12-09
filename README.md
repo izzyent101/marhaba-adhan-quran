@@ -38,7 +38,7 @@ apksigner verify --verbose --print-certs app-debug.apk
 
 Use a stock Play Protect device to validate the signed APK by upgrading from the last installed release before publishing it. Keep the `app-debug.apk` asset name and numeric release tag. The version requires Android 9 or later. Older builds match the previous certificate exactly in their in-app updater, so the first rotated build uses Android’s regular installer. Play Protect and installer approval still apply.
 
-The display checks GitHub's latest release after launch and then about every 15 minutes. When an update is available, **View update** in settings opens its official download page. The app does not download APKs or request Android’s package-install permission.
+The display checks GitHub's latest release after launch and then about every 15 minutes. The app downloads updates in the background and verifies the package, version and signing certificate. Select **Install update** in Display settings and confirm in Android’s installer. Android may first ask you to allow updates from Marhaba.
 
 ## Verification
 
