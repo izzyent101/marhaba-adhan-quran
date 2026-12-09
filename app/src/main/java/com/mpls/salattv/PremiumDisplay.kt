@@ -100,7 +100,7 @@ internal fun PremiumScreen(
         Box(Modifier.fillMaxWidth().height(54.dp)) {
             Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WeatherIcon(weather?.kind ?: WeatherKind.CLOUD, weather?.isDay ?: true, Modifier.size(29.dp))
+                WeatherIcon(weather?.kind ?: WeatherKind.CLOUD, weather?.isDay ?: true, Modifier.size(29.dp), animate = !preferences.reduceMotion)
                 Column {
                     Text(weather?.let { "${it.tempF}°F  ·  ${it.condition}" } ?: "Minneapolis weather",
                         color = Cream, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -124,6 +124,28 @@ internal fun PremiumScreen(
                 }
                 Image(painterResource(R.drawable.marhaba_logo), "Marhaba Grill",
                     Modifier.width(130.dp).fillMaxHeight(), contentScale = ContentScale.Fit)
+            }
+            val today = now.toInstant().atZone(java.time.ZoneId.of("America/Chicago")).toLocalDate()
+            val days = weather?.forecast.orEmpty().filter { it.date >= today }.take(3)
+            if (days.isNotEmpty() && !(controlsVisible && UpdateChecker.updateReady)) {
+                Row(Modifier.align(Alignment.CenterEnd).padding(end = 44.dp).panel()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    days.forEach { day ->
+                        val label = if (day.date == today) "Today" else day.date.dayOfWeek
+                            .getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+                        Column(Modifier.semantics(mergeDescendants = true) {
+                            contentDescription = "$label, ${day.condition}, high ${day.high}, low ${day.low} Fahrenheit"
+                        }) {
+                            Text(label, color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                WeatherIcon(day.kind, true, Modifier.size(17.dp), animate = !preferences.reduceMotion)
+                                Text("${day.high}°", color = Cream, fontSize = 12.sp)
+                                Text("${day.low}°", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
             }
             if (controlsVisible) {
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,

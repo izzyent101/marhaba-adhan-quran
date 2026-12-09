@@ -9,11 +9,14 @@ import java.net.URL
 /** Broad visual category used to pick the animated icon. */
 enum class WeatherKind { CLEAR, PARTLY, CLOUD, FOG, RAIN, SNOW, STORM }
 
+data class ForecastDay(val date: java.time.LocalDate, val high: Int, val low: Int, val kind: WeatherKind, val condition: String)
+
 data class WeatherData(
     val tempF: Int,
     val condition: String,
     val kind: WeatherKind,
-    val isDay: Boolean
+    val isDay: Boolean,
+    val forecast: List<ForecastDay>
 )
 
 object WeatherRepository {
@@ -26,7 +29,8 @@ object WeatherRepository {
         "https://api.open-meteo.com/v1/forecast" +
             "?latitude=$LAT&longitude=$LON" +
             "&current=temperature_2m,weather_code,is_day" +
-            "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto"
+            "&daily=temperature_2m_max,temperature_2m_min,weather_code&forecast_days=4" +
+            "&temperature_unit=fahrenheit&timezone=America%2FChicago"
 
     suspend fun fetch(retries: Int = 2): WeatherData? = withContext(Dispatchers.IO) {
         repeat(retries) { attempt ->
@@ -50,7 +54,20 @@ object WeatherRepository {
         try {
             if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val cur = JSONObject(body).getJSONObject("current")
+            val response = JSONObject(body)
+            val cur = response.getJSONObject("current")
+            val daily = response.optJSONObject("daily")
+            val forecast = buildList {
+                val dates = daily?.optJSONArray("time") ?: return@buildList
+                for (i in 0 until dates.length()) {
+                    val date = runCatching { java.time.LocalDate.parse(dates.optString(i)) }.getOrNull() ?: continue
+                    val high = daily.optJSONArray("temperature_2m_max")?.optDouble(i) ?: continue
+                    val low = daily.optJSONArray("temperature_2m_min")?.optDouble(i) ?: continue
+                    if (!high.isFinite() || !low.isFinite()) continue
+                    val code = daily.optJSONArray("weather_code")?.optInt(i, -1) ?: continue
+                    add(ForecastDay(date, Math.round(high).toInt(), Math.round(low).toInt(), kindFor(code), conditionText(code)))
+                }
+            }
             val temp = cur.getDouble("temperature_2m")
             val code = cur.getInt("weather_code")
             val isDay = cur.optInt("is_day", 1) == 1
@@ -58,7 +75,8 @@ object WeatherRepository {
                 tempF = Math.round(temp).toInt(),
                 condition = conditionText(code),
                 kind = kindFor(code),
-                isDay = isDay
+                isDay = isDay,
+                forecast = forecast
             )
         } finally {
             conn.disconnect()

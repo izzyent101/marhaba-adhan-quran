@@ -238,21 +238,11 @@ fun MarhabaApp() {
 }
 
 @Composable
-internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "weather")
-    // Very subtle, slow motion.
-    val rot by transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(44000, easing = LinearEasing)), label = "rot"
-    )
-    val fall by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)), label = "fall"
-    )
-    val flash by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4400, easing = LinearEasing), repeatMode = RepeatMode.Reverse), label = "flash"
-    )
+internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier = Modifier, animate: Boolean = true) {
+    val transition = if (animate) rememberInfiniteTransition(label = "weather") else null
+    val rot = transition?.animateFloat(0f, 360f, infiniteRepeatable(tween(44000, easing = LinearEasing)), label = "rot")
+    val fall = transition?.animateFloat(0f, 1f, infiniteRepeatable(tween(3800, easing = LinearEasing)), label = "fall")
+    val flash = transition?.animateFloat(0f, 1f, infiniteRepeatable(tween(4400, easing = LinearEasing), RepeatMode.Reverse), label = "flash")
 
     val sun = Color(0xFFE6C784)
     val cloud = Color(0xFFD1D5DB)
@@ -262,8 +252,9 @@ internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier =
 
     Canvas(modifier = modifier) {
         val w = size.width; val h = size.height
+        val boltOpacity = 0.4f + 0.6f * (flash?.value ?: 0.5f)
         fun drawSun(cx: Float, cy: Float, r: Float) {
-            rotate(rot, pivot = Offset(cx, cy)) {
+            rotate(rot?.value ?: 0f, pivot = Offset(cx, cy)) {
                 for (i in 0 until 8) {
                     rotate(i * 45f, pivot = Offset(cx, cy)) {
                         drawLine(sun, Offset(cx, cy - r - r * 0.5f), Offset(cx, cy - r - r * 1.1f), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
@@ -272,7 +263,8 @@ internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier =
             }
             drawCircle(sun, r, Offset(cx, cy))
         }
-        fun drawCloud(cx: Float, cy: Float, s: Float, c: Color) {
+        fun drawCloud(centerX: Float, cy: Float, s: Float, c: Color) {
+            val cx = centerX + w * .045f * kotlin.math.sin(Math.toRadians((rot?.value ?: 0f).toDouble())).toFloat()
             drawCircle(c, s * 0.5f, Offset(cx - s * 0.5f, cy))
             drawCircle(c, s * 0.65f, Offset(cx, cy - s * 0.15f))
             drawCircle(c, s * 0.5f, Offset(cx + s * 0.55f, cy))
@@ -303,7 +295,7 @@ internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier =
             WeatherKind.RAIN -> {
                 drawCloud(w * 0.5f, h * 0.42f, w * 0.24f, cloud)
                 for (i in 0 until 3) {
-                    val phase = (fall + i / 3f) % 1f
+                    val phase = ((fall?.value ?: 0f) + i / 3f) % 1f
                     val x = w * (0.32f + i * 0.18f)
                     val y = h * (0.62f + phase * 0.28f)
                     drawLine(rainC, Offset(x, y), Offset(x, y + h * 0.10f), strokeWidth = w * 0.035f, cap = StrokeCap.Round)
@@ -312,7 +304,7 @@ internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier =
             WeatherKind.SNOW -> {
                 drawCloud(w * 0.5f, h * 0.42f, w * 0.24f, cloud)
                 for (i in 0 until 3) {
-                    val phase = (fall + i / 3f) % 1f
+                    val phase = ((fall?.value ?: 0f) + i / 3f) % 1f
                     val x = w * (0.32f + i * 0.18f)
                     val y = h * (0.64f + phase * 0.26f)
                     drawCircle(snowC, w * 0.035f, Offset(x, y))
@@ -329,7 +321,7 @@ internal fun WeatherIcon(kind: WeatherKind, isDay: Boolean, modifier: Modifier =
                     lineTo(w * 0.52f, h * 0.66f)
                     close()
                 }
-                drawPath(p, bolt.copy(alpha = 0.4f + 0.6f * flash))
+                drawPath(p, bolt.copy(alpha = boltOpacity))
             }
         }
     }
