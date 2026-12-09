@@ -1,10 +1,7 @@
 package com.mpls.salattv
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
@@ -13,7 +10,6 @@ import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -35,18 +31,14 @@ object UpdateChecker {
     private val lock = Mutex()
     private var pendingApk: File? = null
     private var pendingVersion by mutableStateOf(0)
-    private var approval by mutableStateOf<Intent?>(null)
-    private var activeSession by mutableStateOf<Int?>(null)
 
     val buttonLabel: String
         get() = when {
-            approval != null -> "Continue installation"
             needsPermission -> "Allow app updates"
-            activeSession != null -> "Waiting for Android…"
             pendingVersion > 0 -> "Install update"
             else -> "Check for update"
         }
-    val canAct: Boolean get() = !busy && (activeSession == null || approval != null)
+    val canAct: Boolean get() = !busy
     val updateReady: Boolean get() = pendingVersion > 0
 
     internal fun releaseVersion(tag: String): Int? = tag.toIntOrNull()?.takeIf { it > 0 }
@@ -65,7 +57,7 @@ object UpdateChecker {
         if (!lock.tryLock()) return
         busy = true
         try {
-            if (activeSession != null || pendingApk?.isFile == true) return
+            if (pendingApk?.isFile == true) return
             pendingApk = null
             pendingVersion = 0
             needsPermission = false
@@ -99,8 +91,8 @@ object UpdateChecker {
             }
             status = "Downloading build ${update.version}…"
             val apk = withContext(Dispatchers.IO) {
-                val finalFile = File(context.cacheDir, "marhaba-update-${update.version}.apk")
-                val partial = File(context.cacheDir, "marhaba-update-partial.apk")
+                val finalFile = File(updateDir(context), "marhaba-update-${update.version}.apk")
+                val partial = File(updateDir(context), "marhaba-update-partial.apk")
                 try {
                     val conn = request(update.url).apply { setRequestProperty("Accept", "application/octet-stream") }
                     try {
@@ -125,7 +117,7 @@ object UpdateChecker {
     }
 
     private fun restoreCachedUpdate(context: Context): Pair<File, Int>? {
-        val cached = context.cacheDir.listFiles().orEmpty().mapNotNull { file ->
+        val cached = updateDir(context).listFiles().orEmpty().mapNotNull { file ->
             val version = Regex("marhaba-update-([0-9]+)\\.apk").matchEntire(file.name)
                 ?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
             file to version
@@ -164,7 +156,7 @@ object UpdateChecker {
     }
 
     fun refreshInstallPermission(context: Context) {
-        if (pendingVersion == 0 || activeSession != null) return
+        if (pendingVersion == 0) return
         val wasBlocked = needsPermission
         needsPermission = Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()
         if (needsPermission) {
@@ -176,20 +168,11 @@ object UpdateChecker {
 
     suspend fun updateAction(context: Context) {
         if (!canAct) return
-        approval?.let { confirmation ->
-            try {
-                context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                status = "Approve the update in Android’s installer."
-            } catch (e: Exception) {
-                status = "Could not open Android’s installer: ${e.message.orEmpty()}"
-            }
-            return
-        }
         refreshInstallPermission(context)
         val apk = pendingApk
         when {
             needsPermission -> openInstallPermission(context)
-            apk?.isFile == true -> stageInstall(context, apk)
+            apk?.isFile == true -> openInstaller(context, apk)
             else -> checkForUpdate(context)
         }
     }
@@ -203,85 +186,18 @@ object UpdateChecker {
         }
     }
 
-    private suspend fun stageInstall(context: Context, apk: File) {
-        busy = true
-        status = "Preparing build $pendingVersion in Android’s installer…"
-        val installer = context.packageManager.packageInstaller
-        var sessionId: Int? = null
-        var committed = false
+    private fun updateDir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    private fun openInstaller(context: Context, apk: File) {
         try {
-            // Discard this app's abandoned update sessions from earlier process runs.
-            withContext(Dispatchers.IO) {
-                installer.mySessions.filter { it.appPackageName == context.packageName }.forEach {
-                    runCatching { installer.abandonSession(it.sessionId) }
-                }
-            }
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(context.packageName)
-                setSize(apk.length())
-                if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            }
-            val id = installer.createSession(params)
-            sessionId = id
-            activeSession = id
-            withContext(Dispatchers.IO) {
-                installer.openSession(id).use { session ->
-                    session.openWrite("base.apk", 0, apk.length()).use { output ->
-                        apk.inputStream().use { it.copyTo(output) }
-                        session.fsync(output)
-                    }
-                    val receiver = Intent(context, UpdateInstallReceiver::class.java)
-                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                        if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-                    val callback = PendingIntent.getBroadcast(context, id, receiver, flags)
-                    session.commit(callback.intentSender)
-                    committed = true
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            status = "Update downloaded. Android could not prepare installation: ${e.message.orEmpty()}"
-        } finally {
-            if (!committed) {
-                sessionId?.let { runCatching { installer.abandonSession(it) } }
-                activeSession = null
-            }
-            busy = false
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+            val install = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(install)
+            status = "Confirm the update in Android’s installer."
+        } catch (error: Exception) {
+            status = "Couldn’t open Android’s installer. ${error.localizedMessage.orEmpty()}"
         }
-    }
-
-    internal fun onInstallResult(intent: Intent) {
-        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-        if (id != activeSession) return
-        val result = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        if (result == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            approval = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-            if (approval != null) {
-                status = "Build $pendingVersion is downloaded. Select Continue installation."
-                return
-            }
-        }
-        approval = null
-        activeSession = null
-        val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-            ?.replace(Regex("[\\r\\n]+"), " ")?.take(240)?.takeIf { it.isNotBlank() }
-        status = when {
-            result == PackageInstaller.STATUS_SUCCESS -> "Update installed."
-            detail?.contains("INSTALL_FAILED_VERIFICATION_FAILURE") == true ->
-                "Update downloaded. Android’s security check blocked installation."
-            result == PackageInstaller.STATUS_FAILURE_ABORTED -> "Update downloaded. Android stopped or canceled installation."
-            result == PackageInstaller.STATUS_FAILURE_BLOCKED -> "Update downloaded. Android blocked installation."
-            result == PackageInstaller.STATUS_FAILURE_STORAGE -> "Update downloaded. Free up space on this device and try again."
-            result == PackageInstaller.STATUS_FAILURE_CONFLICT -> "Update downloaded. Android found a conflict with the installed app."
-            else -> "Update downloaded. Android could not install it."
-        }
-        if (detail != null && result != PackageInstaller.STATUS_SUCCESS) status += " $detail"
-    }
-}
-
-class UpdateInstallReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        UpdateChecker.onInstallResult(intent)
     }
 }
